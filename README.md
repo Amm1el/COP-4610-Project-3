@@ -28,10 +28,10 @@ navigate and manipulate it.
 |---|---|
 | Part 1 | Ammiel Bowen |
 | Part 2 | Nathan Agosto (code in `fat32_ops.c`), connected to the shell by Ammiel Bowen |
-| Part 3 | [Akshat Thapliyal: confirm before submitting] |
+| Part 3 | Akshat Thapliyal |
 | Part 4 | Ammiel Bowen |
 | Part 5 | Nathan Agosto (code in `fat32_ops.c`), connected to the shell by Ammiel Bowen |
-| Part 6 | [Akshat Thapliyal: confirm before submitting] |
+| Part 6 | Akshat Thapliyal |
 
 ## File Listing
 
@@ -51,9 +51,7 @@ navigate and manipulate it.
     ├── update.c        Part 5: write and mv commands (wrappers around fat32_ops.c)
     ├── fat32_ops.c     Parts 2 and 5: Nathan's cd, ls, write and mv logic
     ├── create.c        Part 3: mkdir, creat
-    ├── delete.c        Part 6: rm, rmdir
-    └── stubs.c         temporary placeholders for unfinished commands
-                        (delete this file once every part is merged)
+    └── delete.c        Part 6: rm, rmdir
 ```
 
 `bin/` and `obj/` are created by `make` and are not committed.
@@ -77,7 +75,7 @@ The prompt is `[IMAGE_NAME]/[PATH_IN_IMAGE]/>`. `make clean` removes `bin/`
 and `obj/`. The program compiles with `gcc -std=gnu99 -Wall -Wextra -pedantic`
 and uses only the standard C library.
 
-## Implemented Commands (Parts 1, 2, 4 and 5)
+## Implemented Commands
 
 | Command | Behavior |
 |---|---|
@@ -92,6 +90,10 @@ and uses only the standard C library.
 | `ls` | Lists the entries of the current directory |
 | `write [FILE] "[STRING]"` | Writes STRING at the file's offset, extending the file if needed, and advances the offset |
 | `mv [FILE/DIR] [NEW_NAME/DIR]` | Renames, or moves into a directory; the file must be closed |
+| `mkdir [DIR]` | Creates a directory with `.` and `..` entries in one new zeroed cluster |
+| `creat [FILE]` | Creates an empty file (size 0, no cluster allocated) |
+| `rm [FILE]` | Removes the entry and frees the file's cluster chain; the file must be closed |
+| `rmdir [DIR]` | Removes an empty directory and frees its clusters; no file in it may be open |
 
 ## Design Notes
 
@@ -120,8 +122,14 @@ and uses only the standard C library.
   with `fat32.h`); the `cd`, `ls`, `write` and `mv` logic is unchanged.
 - `cd .` and `cd ..` are handled in `nav.c`, because the name check in
   `fat32_ops.c` rejects names that start with a dot.
-- `fat32_sync_fsinfo()` rewrites the FSInfo free-cluster count after `write`
-  and `mv`, so `fsck.fat` reports a consistent image.
+- `fat32_sync_fsinfo()` rewrites the FSInfo free-cluster count after `write`,
+  `mv`, `mkdir`, `creat`, `rm` and `rmdir`, so `fsck.fat` reports a consistent
+  image.
+- `mkdir` and `creat` reuse the first free (`0x00` or `0xE5`) entry in the
+  current directory. If the directory is full, a new zeroed cluster is linked
+  to the end of its chain. New entries get the current date and time.
+- `rm` and `rmdir` mark the entry `0xE5` and set every cluster in its chain to
+  free. `rmdir` only counts `.`, `..` and deleted entries as empty.
 
 ## Considerations
 
@@ -142,5 +150,7 @@ Sonnet 5.5, Anthropic) and then tested by the author. The AI was used to
 write the code and to generate the test image and test scripts. Claude also
 wrote the glue code in `src/nav.c` and `src/update.c` that connects Nathan's
 `fat32_ops.c` to the shell. The chat transcript is saved.
+Parts 3 and 6 (`src/create.c`, `src/delete.c`) were also written with help
+from Claude and tested on the provided image with `fsck.fat` and `mtools`.
 [Ammiel: add what you reviewed or changed yourself.]
 [Nathan: add how you used AI tools for `fat32_ops.c`.]
