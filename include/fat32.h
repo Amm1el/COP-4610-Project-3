@@ -53,6 +53,7 @@ struct dir_entry {
 struct fat32 {
     FILE *img;                      /* image opened for reading and writing */
     char image_name[PATH_MAX_LEN];  /* file name of the image, for the prompt */
+    char image_path[PATH_MAX_LEN];  /* path the image was opened with */
     uint32_t bytes_per_sector;
     uint32_t sectors_per_cluster;
     uint32_t reserved_sectors;
@@ -115,6 +116,17 @@ void fat32_83_to_name(const uint8_t raw[11], char *out);
  */
 int fat32_find_entry(struct fat32 *fs, uint32_t dir_cluster, const char *name,
                      struct dir_entry *entry, uint64_t *entry_offset);
+
+/* Same as fat32_find_entry but takes the exact 11-byte on-disk name, so it can
+ * also find "." and "..". */
+int fat32_find_entry83(struct fat32 *fs, uint32_t dir_cluster,
+                       const char name83[11], struct dir_entry *entry,
+                       uint64_t *entry_offset);
+
+/* Recounts the free clusters and rewrites the FSInfo sector so the image stays
+ * consistent (fsck.fat complains otherwise). Call it after any command that
+ * allocates or frees clusters: write, mkdir, creat, rm, rmdir, mv. */
+void fat32_sync_fsinfo(struct fat32 *fs);
 
 /* ---- Part 1: commands (fat32.c) ---- */
 void cmd_info(struct fat32 *fs, int argc, char **argv);

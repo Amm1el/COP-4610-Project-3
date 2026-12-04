@@ -148,15 +148,13 @@ void fat32_83_to_name(const uint8_t raw[11], char *out)
     out[n] = '\0';
 }
 
-int fat32_find_entry(struct fat32 *fs, uint32_t dir_cluster, const char *name,
-                     struct dir_entry *entry, uint64_t *entry_offset)
+int fat32_find_entry83(struct fat32 *fs, uint32_t dir_cluster,
+                       const char want[11], struct dir_entry *entry,
+                       uint64_t *entry_offset)
 {
-    char want[11];
     uint32_t cluster = dir_cluster < 2 ? fs->root_cluster : dir_cluster;
     uint32_t hops = 0;
 
-    if (fat32_name_to_83(name, want) != 0)
-        return -1;
     while (!fat32_is_end(fs, cluster) && hops++ <= fs->data_clusters) {
         uint64_t base = fat32_cluster_offset(fs, cluster);
         uint32_t i, per_cluster = fs->cluster_bytes / sizeof(struct dir_entry);
@@ -182,6 +180,55 @@ int fat32_find_entry(struct fat32 *fs, uint32_t dir_cluster, const char *name,
         cluster = fat32_read_fat(fs, cluster);
     }
     return -1;
+}
+
+int fat32_find_entry(struct fat32 *fs, uint32_t dir_cluster, const char *name,
+                     struct dir_entry *entry, uint64_t *entry_offset)
+{
+    char want[11];
+
+    if (fat32_name_to_83(name, want) != 0)
+        return -1;
+    return fat32_find_entry83(fs, dir_cluster, want, entry, entry_offset);
+}
+
+void fat32_sync_fsinfo(struct fat32 *fs)
+{
+    uint8_t boot[512], info[512];
+    uint32_t fsinfo_sector, free_count = 0, next_free = 0xFFFFFFFFu, i;
+    uint8_t *fat;
+    uint64_t fat_bytes = (uint64_t)fs->fat_size_sectors * fs->bytes_per_sector;
+
+    if (fs->bytes_per_sector != 512 || fat32_read_at(fs, 0, boot, 512) != 0)
+        return;
+    fsinfo_sector = le16(boot + 48);
+    if (fsinfo_sector == 0 || fsinfo_sector == 0xFFFF ||
+        fat32_read_at(fs, (uint64_t)fsinfo_sector * 512, info, 512) != 0 ||
+        le32(info) != 0x41615252u || le32(info + 484) != 0x61417272u)
+        return;                         /* no valid FSInfo sector: nothing to do */
+    fat = malloc(fat_bytes);
+    if (fat == NULL ||
+        fat32_read_at(fs, (uint64_t)fs->reserved_sectors * 512, fat, fat_bytes) != 0) {
+        free(fat);
+        return;
+    }
+    for (i = 2; i < fs->data_clusters + 2 && i < fs->fat_entries; i++) {
+        if ((le32(fat + (uint64_t)i * 4) & FAT_MASK) == 0) {
+            free_count++;
+            if (next_free == 0xFFFFFFFFu)
+                next_free = i;
+        }
+    }
+    free(fat);
+    info[488] = free_count & 0xFF;
+    info[489] = (free_count >> 8) & 0xFF;
+    info[490] = (free_count >> 16) & 0xFF;
+    info[491] = (free_count >> 24) & 0xFF;
+    info[492] = next_free & 0xFF;
+    info[493] = (next_free >> 8) & 0xFF;
+    info[494] = (next_free >> 16) & 0xFF;
+    info[495] = (next_free >> 24) & 0xFF;
+    fat32_write_at(fs, (uint64_t)fsinfo_sector * 512, info, 512);
 }
 
 struct fat32 *fat32_mount(const char *path)
@@ -242,6 +289,10 @@ struct fat32 *fat32_mount(const char *path)
 
     fs->cwd_cluster = fs->root_cluster;
     fs->cwd_path[0] = '\0';
+    strncpy(fs->image_path, path, sizeof(fs->image_path) - 1);
+    /* No stdio buffering, so the sector-level code in fat32_ops.c, which opens
+     * the image on its own, and this handle always see the same bytes. */
+    setvbuf(fs->img, NULL, _IONBF, 0);
     strncpy(fs->image_name, base_name(path), sizeof(fs->image_name) - 1);
     return fs;
 

@@ -8,7 +8,7 @@
 
 #include "fat32.h"
 
-#define LINE_MAX_LEN 1024
+#define LINE_MAX_LEN 8192
 #define MAX_TOKENS 64
 
 struct command {
